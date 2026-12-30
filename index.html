@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Quest">
+<title>Quest-Logbuch</title>
+<meta name="claude:search" content="Ein Tagesplaner wie ein Computerspiel: Woche planen, Quests abhaken, XP und Serien sammeln. Mit Übersichten für Woche, Monat und Jahr.">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#14233a;--mut:#5b6b82;--acc:#b45f00;--ok:#1f8a5b;--mid:#e2a400;--line:#d3dbe6;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0e1a2e;--card:#172742;--ink:#eaf1fb;--mut:#9db0cc;--acc:#ffae42;--ok:#3ecf8e;--mid:#f2c230;--line:#2a3d5e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1a2e;--card:#172742;--ink:#eaf1fb;--mut:#9db0cc;--acc:#ffae42;--ok:#3ecf8e;--mid:#f2c230;--line:#2a3d5e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:32rem;margin:auto;padding:14px 14px 90px}
+h1,h2,.big{font-family:'Chakra Petch',system-ui,sans-serif;margin:0}h1{font-size:1.5rem}h2{font-size:1.05rem;margin:18px 0 6px}
+.big{font-size:1.8rem;color:var(--acc)}p{margin:6px 0;color:var(--mut)}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.row{display:flex;gap:8px;align-items:center;background:var(--card);padding:8px;border-bottom:1px solid var(--line)}
+.row span{flex:1}.row input{width:5.5rem}.row.done span{color:var(--ok);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{flex:1;border:0;border-radius:0;padding:14px 0}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.grid button{padding:8px 0}
+.year{display:grid;grid-template-columns:2.4rem repeat(31,1fr);gap:2px;font-size:.7rem;align-items:center}
+.year i{aspect-ratio:1;background:var(--line);border-radius:2px}
+.g{background:var(--ok)!important;color:#fff!important}.y{background:var(--mid)!important;color:#14233a!important}
+.warn{border-left:4px solid var(--mid);padding-left:8px;color:var(--ink)}
+</style></head><body><main id="app">Lade dein Logbuch …</main><nav id="nav"></nav>
+<script>
+const Q={ // id: [Name, Gruppe, XP, Eingabe]
+auf:['Aufstehen beim Wecker','Morgen',10,'Min. später'],mob:['Mobilisieren (15 Min.)','Morgen',10],
+stufe:['Stufentraining kurz','Morgentraining',20,'WHD'],schwer:['Körper: Schwer','Morgentraining',30,'WHD'],pyr:['Körper: Pyramide','Morgentraining',30,'WHD'],emom:['Körper: EMOM','Morgentraining',30,'WHD'],
+dehn:['Dehnen (10 Min.)','Morgen',10],sim:['Simulator fliegen','Kopf',15,'Min.'],theo:['Theorie EBD / Airbus','Kopf',20,'Min.'],cc:['Clemens Clausen','Kopf',10],
+gs:['Gym schwer','Abend',30],gm:['Gym mittel','Abend',30],gl:['Gym leicht','Abend',30],lauf:['Laufen','Abend',20,'Min.'],kick:['Kickboxen','Abend',40],
+sing:['Singen','Hobby',5,'Min.'],git:['Gitarre','Hobby',5,'Min.'],mal:['Malen','Hobby',5,'Min.'],eng:['Englisch','Hobby',5,'Min.'],neuro:['NeuroNation','Hobby',5,'Min.'],apn:['Apnoe (längstes Halten)','Hobby',5,'Sek.'],atem:['30 Atemzüge','Hobby',5,'Runden'],suess:['Süßigkeitenfrei (keine Schokolade)','Verzicht',50]};
+const M=['auf','mob','stufe','dehn','sim','theo','cc'],PRE={Frei:M,'Spät':M,'Früh':[],Bereitschaft:['auf','mob','stufe','dehn']};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const at=s=>new Date(s+'T12:00'),add=(s,n)=>{const d=at(s);d.setDate(d.getDate()+n);return iso(d)};
+let data={},sel=iso(new Date()),view='Heute',store=null,msg='';
+const day=s=>data[s.slice(0,7)]?.[s]||{dienst:'',plan:[],done:{},val:{}};
+function change(s,fn){const d=JSON.parse(JSON.stringify(day(s)));fn(d);(data[s.slice(0,7)]??={})[s]=d;save(s.slice(0,7));render()}
+let chain=Promise.resolve();
+function save(m){chain=chain.then(()=>store(m,data[m])).catch(()=>{msg='Speichern hat nicht geklappt. Bitte Seite neu laden und die letzte Eingabe prüfen.';render()})}
+function xp(d,s){let n=0;for(let t=s;day(t).done.suess&&n<15;t=add(t,-1))n++;return base(d)+({3:20,7:50,14:100}[n]||0)}
+const base=d=>Object.keys(d.done).reduce((a,k)=>a+Q[k][2]+(k=='auf'?Math.max(0,10-(d.val.auf||0)):Q[k][1]=='Hobby'&&Q[k][3]=='Min.'?Math.floor((d.val[k]||0)/10)*2:0),0);
+function color(s){const d=day(s),n=Object.keys(d.done).length;if(!n)return'';return d.dienst=='Bereitschaft'||d.plan.every(k=>d.done[k])?'g':'y'}
+const all=()=>Object.assign({},...Object.values(data));
+function el(t,a={},...c){const e=document.createElement(t);Object.assign(e,a);e.append(...c);return e}
+const btn=(t,f,on,cls)=>{const b=el('button',{textContent:t,onclick:f,className:cls||''});if(on!==undefined)b.setAttribute('aria-pressed',on);return b};
+function quest(k){const d=day(sel),ok=!!d.done[k];const r=el('div',{className:'row'+(ok?' done':'')},el('span',{textContent:Q[k][0]}));
+if(Q[k][3])r.append(el('input',{type:'number',min:0,inputMode:'numeric',placeholder:Q[k][3],ariaLabel:Q[k][0]+' '+Q[k][3],value:d.val[k]??'',onchange:e=>change(sel,x=>{if(e.target.value===''){delete x.val[k]}else{x.val[k]=Math.max(0,+e.target.value);x.done[k]=true}})}));
+r.append(btn(ok?'✓':'○',()=>change(sel,x=>{ok?delete x.done[k]:x.done[k]=true}),ok));return r}
+function planner(a){const d=day(sel);a.append(el('h2',{textContent:'Dienst'}),el('div',{className:'chips'},...Object.keys(PRE).map(n=>btn(n,()=>change(sel,x=>{x.dienst=n;x.plan=[...new Set([...PRE[n],...Object.keys(x.done)])]}),d.dienst==n))));
+for(const g of ['Morgen','Morgentraining','Kopf','Abend','Hobby'])a.append(el('h2',{textContent:g}),el('div',{className:'chips'},...Object.keys(Q).filter(k=>Q[k][1]==g).map(k=>btn(Q[k][0],()=>change(sel,x=>{x.plan=x.plan.includes(k)?x.plan.filter(i=>i!=k):[...x.plan,k]}),d.plan.includes(k)))))}
+function hint(a){const p=day(sel).plan;if(p.includes('kick')&&['schwer','pyr','emom'].some(k=>p.includes(k)))a.append(el('p',{className:'warn',textContent:'Heute Kickboxen: Viele Liegestütze am Morgen belasten Schulter und Brust. Lieber das kurze Stufentraining.'}))}
+function nav(a){a.append(el('div',{className:'row'},btn('‹',()=>{sel=add(sel,-1);render()}),el('span',{textContent:at(sel).toLocaleDateString('de-AT',{weekday:'long',day:'numeric',month:'long'})}),btn('›',()=>{sel=add(sel,1);render()})))}
+function stats(a,days){const D=all(),v=days.map(s=>D[s]).filter(Boolean),sum=k=>v.reduce((t,d)=>t+(d.done[k]?d.val[k]||0:0),0),cnt=ks=>v.reduce((t,d)=>t+ks.filter(k=>d.done[k]).length,0),w=v.filter(d=>d.done.auf);
+const line=(n,x)=>a.append(el('div',{className:'row'},el('span',{textContent:n}),el('b',{textContent:x})));
+a.append(el('h2',{textContent:'Bilanz'}));line('XP',days.filter(s=>D[s]).reduce((t,s)=>t+xp(D[s],s),0));line('Süßigkeitenfreie Tage',cnt(['suess']));line('Gym',cnt(['gs','gm','gl']));line('Kickboxen',cnt(['kick']));line('Körpertraining',cnt(['stufe','schwer','pyr','emom']));
+line('WHD Körpertraining',['stufe','schwer','pyr','emom'].reduce((t,k)=>t+sum(k),0));
+line('Ø Minuten nach dem Wecker',w.length?Math.round(w.reduce((t,d)=>t+(d.val.auf||0),0)/w.length):'–');
+for(const k in Q)if(Q[k][3]&&['Kopf','Hobby','Abend'].includes(Q[k][1])){if(k=='apn')line('Apnoe Bestzeit (Sek.)',Math.max(0,...v.map(d=>d.done.apn?d.val.apn||0:0)));else if(cnt([k]))line(Q[k][0]+' ('+Q[k][3]+')',sum(k))}}
+function render(){const a=document.getElementById('app');a.textContent='';const D=all(),total=Object.keys(D).reduce((t,s)=>t+xp(D[s],s),0);
+let t=iso(new Date()),streak=0;if(!color(t))t=add(t,-1);while(color(t)){streak++;t=add(t,-1)}
+a.append(el('h1',{textContent:'Level '+(Math.floor(total/300)+1)}),el('div',{className:'bar'},el('i',{style:'width:'+(total%300)/3+'%'})),el('p',{textContent:(total%300)+' von 300 XP. Serie: '+streak+(streak==1?' Tag':' Tage')}));
+if(msg)a.append(el('p',{className:'warn',textContent:msg}));
+const y=sel.slice(0,4),m=sel.slice(0,7);
+if(view=='Heute'){nav(a);hint(a);const d=day(sel);
+if(!d.plan.length)a.append(el('p',{textContent:'Noch nichts geplant. Wähle den Dienst und deine Quests.'}),btn('Diesen Tag planen',()=>{view='Woche';render()}));
+for(const k in Q)if(d.plan.includes(k)||k=='suess')a.append(quest(k))}
+if(view=='Woche'){const mo=add(sel,-((at(sel).getDay()+6)%7)),w=[...Array(7)].map((_,i)=>add(mo,i));
+a.append(el('div',{className:'chips'},btn('‹ Woche davor',()=>{sel=add(sel,-7);render()}),btn('Woche danach ›',()=>{sel=add(sel,7);render()})));
+a.append(el('div',{className:'grid'},...w.map(s=>btn(['So','Mo','Di','Mi','Do','Fr','Sa'][at(s).getDay()]+' '+at(s).getDate(),()=>{sel=s;render()},s==sel,color(s)))));
+const n=ks=>w.filter(s=>day(s).plan.some(k=>ks.includes(k))).length;
+a.append(el('p',{textContent:'Geplant: Gym '+n(['gs','gm','gl'])+' von 3, Kickboxen '+n(['kick'])+' von 1'}));nav(a);hint(a);planner(a);stats(a,w)}
+if(view=='Monat'){const first=m+'-01',len=new Date(+y,+m.slice(5),0).getDate(),days=[...Array(len)].map((_,i)=>add(first,i));
+a.append(el('div',{className:'row'},btn('‹',()=>{sel=add(first,-1);render()}),el('span',{textContent:at(first).toLocaleDateString('de-AT',{month:'long',year:'numeric'})}),btn('›',()=>{sel=add(first,len);render()})),
+el('div',{className:'grid'},...[...Array((at(first).getDay()+6)%7)].map(()=>el('span')),...days.map((s,i)=>btn(i+1,()=>{sel=s;view='Heute';render()},undefined,color(s)))));stats(a,days)}
+if(view=='Jahr'){const g=el('div',{className:'year'}),days=[];
+for(let i=0;i<12;i++){g.append(el('span',{textContent:new Date(+y,i,1).toLocaleDateString('de-AT',{month:'short'})}));for(let j=1;j<32;j++){const d=new Date(+y,i,j,12),s=iso(d),ok=d.getMonth()==i;if(ok)days.push(s);g.append(el(ok?'i':'span',{className:ok?color(s):''}))}}
+a.append(el('div',{className:'row'},btn('‹',()=>{sel=(+y-1)+'-01-01';render()}),el('span',{textContent:y}),btn('›',()=>{sel=(+y+1)+'-01-01';render()})),g);stats(a,days)}
+if(view=='Jahr'||view=='Heute')a.append(el('h2',{textContent:'Sicherung'}),el('div',{className:'chips'},btn('Sicherung exportieren',exportieren)),el('label',{textContent:'Wiederherstellen: '},el('input',{type:'file',accept:'.json,application/json',onchange:importieren})));
+document.getElementById('nav').replaceChildren(...['Heute','Woche','Monat','Jahr'].map(n=>btn(n,()=>{view=n;if(n=='Heute')sel=iso(new Date());render();scrollTo(0,0)},view==n)))}
+function start(){let ok=true;try{data=JSON.parse(localStorage.getItem('quest')||'{}')}catch(e){ok=false;msg='Deine Einträge konnten nicht gelesen werden. Es wird nichts überschrieben.'}
+store=async()=>{if(!ok)throw 0;localStorage.setItem('quest',JSON.stringify(data))};navigator.storage?.persist?.();render()}
+async function exportieren(){const f=new File([JSON.stringify(data)],'quest-sicherung-'+iso(new Date())+'.json',{type:'application/json'});
+if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
+const l=el('a',{href:URL.createObjectURL(f),download:f.name});document.body.append(l);l.click();l.remove()}
+async function importieren(e){try{const n=JSON.parse(await e.target.files[0].text());const k=Object.keys(n);if(!k.length||!k.every(m=>/^\d{4}-\d\d$/.test(m)))throw 0;
+for(const m of k)data[m]={...data[m],...n[m]};await store();msg='Sicherung wiederhergestellt.'}catch(x){msg='Diese Datei konnte nicht wiederhergestellt werden.'}render()}
+start();
+</script></body></html>
